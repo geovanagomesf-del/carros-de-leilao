@@ -76,6 +76,7 @@ button{cursor:pointer}
     <button class="xls" id="btnXls" hidden>⬇ Baixar planilha</button>
   </div>
   <p class="note" id="status">Carregando…</p>
+  <button class="xls" id="btnLogin" hidden>Entrar com Google</button>
 
 <style>
 .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0 48px}
@@ -359,14 +360,62 @@ $('btnXls').onclick = async ()=>{
     else aviso('Não consegui gerar a planilha. Tente de novo.');
   }finally{ b.disabled=false; }
 };
-(async()=>{ try{ dl = window.claude && await claude.use('downloads'); }catch(e){} if(dl) $('btnXls').hidden=false; })();
+(async()=>{
+  try{ dl = window.claude && await claude.use('downloads'); }catch(e){}
+  if(!dl) dl = { save: async ({filename,data})=>{
+    const blob = new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  }};
+  $('btnXls').hidden=false;
+})();
 
 /* dados */
+/* ====== COLE AQUI a configuração do seu projeto Firebase (veja as instruções) ======
+   Exemplo: const FIREBASE_CONFIG = { apiKey:"...", authDomain:"...", projectId:"...", appId:"..." };
+   Enquanto estiver null, os dados ficam salvos só neste aparelho. */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA4qT1obUAcpKkPbnUeDVcZfJ7ApoLrOd8",
+  authDomain: "carros-leilao-b1476.firebaseapp.com",
+  databaseURL: "https://carros-leilao-b1476-default-rtdb.firebaseio.com",
+  projectId: "carros-leilao-b1476",
+  storageBucket: "carros-leilao-b1476.firebasestorage.app",
+  messagingSenderId: "537674832712",
+  appId: "1:537674832712:web:06d6f20d1b92fb41d4717d"
+};
+
+function loadScript(src){ return new Promise((ok,fail)=>{ const t=document.createElement('script'); t.src=src; t.onload=ok; t.onerror=fail; document.head.appendChild(t); }); }
+async function firebaseDb(){
+  if(!FIREBASE_CONFIG) return null;
+  try{
+    const base='https://www.gstatic.com/firebasejs/10.12.2/';
+    await loadScript(base+'firebase-app-compat.js');
+    await Promise.all([loadScript(base+'firebase-auth-compat.js'), loadScript(base+'firebase-firestore-compat.js')]);
+    firebase.initializeApp(FIREBASE_CONFIG);
+    const auth=firebase.auth(), fs=firebase.firestore();
+    clearTimeout(timer);
+    let user = await new Promise(res=>{ const un=auth.onAuthStateChanged(u=>{ un(); res(u); }); });
+    if(!user){
+      $('status').textContent='Entre com sua conta Google para guardar seus carros na nuvem.';
+      const bt=$('btnLogin'); bt.hidden=false;
+      user = await new Promise(res=>{
+        bt.onclick = async ()=>{
+          try{ const r = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); res(r.user); }
+          catch(e){ $('status').textContent='Não consegui entrar. Toque no botão para tentar de novo.'; }
+        };
+      });
+      bt.hidden=true;
+    }
+    return { collection: n => fs.collection('users').doc(user.uid).collection(n) };
+  }catch(e){ return null; }
+}
+
 render();
 const timer = setTimeout(()=>useLocal('Salvando só neste aparelho por enquanto.'),10000);
 (async()=>{
   let db=null;
   try{ db = window.claude && await claude.use('db'); }catch(e){}
+  if(!db) db = await firebaseDb();
   if(!db){ clearTimeout(timer); useLocal('Salvando só neste aparelho (entre na sua conta para guardar na nuvem).'); return; }
   col = db.collection('carros');
   col.onSnapshot(snap=>{
