@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carros de Leilão</title>
+<meta name="claude:search" content="Controle simples de carros comprados em leilão. A pessoa cadastra o modelo, o ano, quanto pagou no leilão, cada gasto depois da compra descrito um a um (peças, documentação etc.) e por quanto vendeu, e o app mostra o lucro de cada carro e o total, e pode baixar um relatório em planilha do Excel. Visual em cartões azuis com placa estilo Mercosul, parecido com um caderno de garagem ou planilha de revenda de veículos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: prático e alegre, como um caderno de revenda bem organizado
+   IDEA: a ficha de cada carro com a placa Mercosul como etiqueta
+   PICTURE: a própria lista de carros, com o lucro grande em cada ficha
+   COLOUR and TYPE: azul cobalto da placa, branco, amarelo de destaque; Archivo + Inter
+   LAYOUT: faixa azul com os totais, botão de novo carro, lista de fichas */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#0e1424);--card:light-dark(#ffffff,#172038);--ink:light-dark(#121a2e,#eef2fb);--mute:light-dark(#5b6580,#9aa6c4);--line:light-dark(#e2e6f0,#26304d);--blue:#1f45c9;--blue2:light-dark(#1f45c9,#2a55e0);--yel:#ffcc2e;--pos:light-dark(#12804a,#3ccf82);--neg:light-dark(#c9322a,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Archivo,Inter,sans-serif}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.wrap{max-width:1000px;margin:0 auto;padding-inline:max(4vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+
+</head>
+<body>
+
+<style>
+.top{background:var(--blue2);color:#fff;padding:28px 0 72px}
+.top h1{margin:0;font-size:clamp(28px,5vw,40px);line-height:1.05;font-weight:800;text-wrap:balance}
+.top p{margin:6px 0 0;color:#d6defa;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}
+.stat{background:rgba(255,255,255,.1);border-radius:14px;padding:12px 14px}
+.stat span{display:block;font-size:13px;color:#d6defa}
+.stat b{display:block;font-family:Archivo,sans-serif;font-size:clamp(18px,3vw,26px);font-weight:700;white-space:nowrap}
+.stat.hl{background:var(--yel);color:#1a1a1a}.stat.hl span{color:#4a3f10}
+@media(max-width:640px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>Carros de leilão</h1>
+    <p>Quanto pagou, quanto gastou, quanto vendeu e quanto sobrou.</p>
+    <div class="stats">
+      <div class="stat"><span>Carros</span><b id="sQtd">0</b></div>
+      <div class="stat"><span>Em estoque</span><b id="sEst">0</b></div>
+      <div class="stat"><span>Investido</span><b id="sInv">R$ 0</b></div>
+      <div class="stat hl"><span>Lucro total</span><b id="sLuc">R$ 0</b></div>
+    </div>
+  </div>
+</header>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:-40px;background:var(--card);border-radius:16px;padding:12px;box-shadow:0 8px 24px rgba(10,20,60,.12)}
+.add{background:var(--yel);color:#1a1a1a;border:0;border-radius:12px;padding:0 18px;min-height:46px;font-weight:700;font-family:Archivo,sans-serif;font-size:16px}
+.tabs{display:flex;gap:4px;background:var(--bg);border-radius:12px;padding:4px}
+.tab{border:0;background:none;color:var(--mute);border-radius:9px;padding:0 12px;min-height:38px;font-weight:600;font-size:14px}
+.tab[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.search{flex:1 1 160px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:0 14px;min-height:46px;font-size:16px}
+.xls{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:0 16px;min-height:46px;font-weight:600;font-size:15px}
+.xls:disabled{opacity:.6;cursor:wait}
+@media(max-width:600px){.xls{flex:1 1 100%}}
+.note{font-size:13px;color:var(--mute);margin:10px 4px 0}
+</style>
+<main class="wrap">
+  <div class="bar">
+    <button class="add" id="btnAdd">+ Novo carro</button>
+    <div class="tabs" role="group" aria-label="Filtro">
+      <button class="tab" data-f="todos" aria-pressed="true">Todos</button>
+      <button class="tab" data-f="estoque" aria-pressed="false">Em estoque</button>
+      <button class="tab" data-f="vendidos" aria-pressed="false">Vendidos</button>
+    </div>
+    <input class="search" id="busca" type="search" placeholder="Buscar carro…" aria-label="Buscar carro">
+    <button class="xls" id="btnXls" hidden>⬇ Baixar planilha</button>
+  </div>
+  <p class="note" id="status">Carregando…</p>
+
+<style>
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:14px 0 48px}
+.car{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.head h2{margin:0;font-size:20px;line-height:1.15;font-weight:700;overflow-wrap:anywhere}
+.plate{flex:none;border:2px solid #1a1a1a;border-radius:6px;background:#fff;color:#1a1a1a;font:700 15px Archivo,sans-serif;text-align:center;min-width:64px;overflow:hidden}
+.plate i{display:block;background:var(--blue);color:#fff;font:600 8px Inter,sans-serif;font-style:normal;letter-spacing:.04em;padding:1px 0}
+.plate b{display:block;padding:2px 8px}
+.rows{display:grid;gap:4px;font-size:15px}
+.rows div{display:flex;justify-content:space-between;gap:8px}
+.rows span{color:var(--mute)}.rows b{font-weight:600;white-space:nowrap}
+.res{display:flex;justify-content:space-between;align-items:flex-end;border-top:1px dashed var(--line);padding-top:10px}
+.res small{display:block;font-size:13px;color:var(--mute)}
+.big{font-size:26px;font-weight:800;white-space:nowrap}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.wait{color:var(--mute);font-size:18px}
+.pill{font-size:13px;font-weight:600;border-radius:99px;padding:3px 10px;background:light-dark(#e8eefc,#22305a);color:var(--blue2)}
+.pill.sold{background:light-dark(#e3f5ea,#173b2a);color:var(--pos)}
+.acts{display:flex;gap:8px}
+.acts button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);font-weight:600;font-size:14px}
+.acts .del{flex:0 0 auto;padding:0 14px;color:var(--neg)}
+.gdet summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:36px}
+.gdet summary::-webkit-details-marker{display:none}
+.gdet summary span::before{content:"▸ "}
+.gdet[open] summary span::before{content:"▾ "}
+.gdet ul{margin:2px 0 6px;padding:8px 10px;list-style:none;display:grid;gap:6px;font-size:14px;background:var(--bg);border-radius:10px}
+.gdet li{display:flex;justify-content:space-between;gap:10px}
+.gdet li span{color:var(--ink);overflow-wrap:anywhere}
+.gdet li b{font-weight:500}
+.empty{grid-column:1/-1;text-align:center;padding:48px 16px;color:var(--mute);background:var(--card);border-radius:18px;border:1px dashed var(--line)}
+.empty b{display:block;color:var(--ink);font-family:Archivo,sans-serif;font-size:20px;margin-bottom:4px}
+</style>
+  <section class="list" id="lista" aria-live="polite"></section>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(8,14,34,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.ov.on{display:flex}
+.dlg{background:var(--card);color:var(--ink);border-radius:20px;width:min(460px,100%);padding:20px;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dlg h2{margin:0 0 14px;font-size:22px}
+.fld{display:grid;gap:4px;margin-bottom:12px}
+.fld label{font-size:14px;font-weight:600}
+.fld input{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:0 12px;min-height:46px;font-size:16px}
+.two{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.prev{background:var(--bg);border-radius:12px;padding:12px;display:flex;justify-content:space-between;align-items:center;margin:4px 0 14px}
+.prev span{font-size:14px;color:var(--mute)}
+.btns{display:flex;gap:10px;justify-content:flex-end}
+.btns button{min-height:46px;border-radius:12px;padding:0 18px;font-weight:700;border:1px solid var(--line);background:none;color:var(--ink)}
+.btns .ok{background:var(--blue2);color:#fff;border-color:transparent}
+.btns .danger{background:var(--neg);color:#fff;border-color:transparent}
+.hint{font-size:13px;color:var(--mute)}
+.err{color:var(--neg);font-size:14px;min-height:20px}
+.gts{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--bg)}
+.gts h3{margin:0;font-size:16px;font-family:Archivo,sans-serif}
+.gts .hint{display:block}
+.gl{display:grid;gap:8px;margin:10px 0}
+.gi{display:grid;grid-template-columns:minmax(0,1fr) 120px 44px;gap:8px;align-items:center}
+.gi input{width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:0 10px;min-height:46px;font-size:16px}
+.gi .rm{min-height:46px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--neg);font-size:18px}
+.gadd{width:100%;min-height:46px;border-radius:10px;border:1px dashed var(--blue2);background:none;color:var(--blue2);font-weight:700}
+.gtot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-weight:600}
+@media(max-width:420px){.gi{grid-template-columns:minmax(0,1fr) 44px}.gi .gdesc{grid-column:1/-1}}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#121a2e;color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:none;gap:12px;align-items:center;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.toast.on{display:flex}
+.toast button{background:var(--yel);color:#1a1a1a;border:0;border-radius:8px;min-height:38px;padding:0 12px;font-weight:700}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="fTit">
+  <form class="dlg" id="form" novalidate>
+    <h2 id="fTit">Novo carro</h2>
+    <div class="two">
+      <div class="fld"><label for="fModelo">Carro (modelo)</label><input id="fModelo" placeholder="Ex.: Onix LT 1.0" autocomplete="off"></div>
+      <div class="fld"><label for="fAno">Ano</label><input id="fAno" inputmode="numeric" placeholder="2019" maxlength="9"></div>
+    </div>
+    <div class="fld"><label for="fPago">Pagou no leilão</label><input id="fPago" inputmode="decimal" placeholder="R$ 0,00"></div>
+    <div class="gts">
+      <h3>Gastos depois da compra</h3>
+      <span class="hint">Escreva cada gasto separado: peça, documentação, guincho, mão de obra…</span>
+      <div class="gl" id="gList"></div>
+      <button type="button" class="gadd" id="gAdd">+ Adicionar gasto</button>
+      <div class="gtot"><span>Total dos gastos</span><b id="gTot">R$ 0,00</b></div>
+    </div>
+    <div class="fld"><label for="fVenda">Vendeu por</label><input id="fVenda" inputmode="decimal" placeholder="Deixe em branco se ainda não vendeu"></div>
+    <div class="prev"><span id="pLab">Lucro</span><b class="big" id="pVal">—</b></div>
+    <div class="err" id="fErr"></div>
+    <div class="btns"><button type="button" id="fCancel">Cancelar</button><button type="submit" class="ok">Salvar</button></div>
+  </form>
+</div>
+
+<div class="ov" id="ovDel" role="dialog" aria-modal="true" aria-labelledby="dTit">
+  <div class="dlg">
+    <h2 id="dTit">Apagar este carro?</h2>
+    <p id="dTxt" style="margin:0 0 16px;color:var(--mute)"></p>
+    <div class="btns"><button type="button" id="dNo">Cancelar</button><button type="button" class="danger" id="dYes">Apagar</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span id="tTxt"></span><button id="tUndo">Desfazer</button></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
+const fmt2 = n => n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function num(v){
+  let s = String(v||'').replace(/[R$\s]/g,'');
+  if(!s) return null;
+  if(s.includes(',')) s = s.replace(/\./g,'').replace(',', '.');
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'');
+  const n = Number(s);
+  return isFinite(n) ? n : NaN;
+}
+const toInput = n => n==null ? '' : n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const itensDe = c => Array.isArray(c.itens) && c.itens.length ? c.itens : (c.gasto>0 ? [{d:'Gastos (sem detalhe)', v:c.gasto}] : []);
+const gastoDe = c => itensDe(c).reduce((a,i)=>a+(i.v||0),0);
+const lucro = c => c.venda==null ? null : c.venda - (c.pago||0) - gastoDe(c);
+function gastosHtml(c){
+  const it=itensDe(c), g=gastoDe(c);
+  if(!it.length) return `<div><span>Gastos depois</span><b>${fmt2(0)}</b></div>`;
+  return `<details class="gdet"><summary><span>Gastos depois (${it.length})</span><b>${fmt2(g)}</b></summary><ul>${it.map(i=>`<li><span>${esc(i.d)}</span><b>${fmt2(i.v||0)}</b></li>`).join('')}</ul></details>`;
+}
+
+let carros = [], filtro = 'todos', busca = '', editId = null, delId = null, undoData = null, toastT;
+let col = null, local = false;
+const LS = 'carros-leilao-v1';
+
+function render(){
+  const tot = carros.length, est = carros.filter(c=>c.venda==null).length;
+  const inv = carros.reduce((a,c)=>a+(c.pago||0)+gastoDe(c),0);
+  const luc = carros.reduce((a,c)=>a+(lucro(c)||0),0);
+  $('sQtd').textContent = tot; $('sEst').textContent = est;
+  $('sInv').textContent = fmt(inv); $('sLuc').textContent = fmt(luc);
+  const q = busca.trim().toLowerCase();
+  const vis = carros.filter(c => (filtro==='todos' || (filtro==='estoque') === (c.venda==null)) && (!q || (c.modelo+' '+c.ano).toLowerCase().includes(q)))
+    .sort((a,b)=>(b.criado||0)-(a.criado||0));
+  if(!vis.length){
+    $('lista').innerHTML = tot ? '<div class="empty"><b>Nada por aqui</b>Nenhum carro bate com esse filtro.</div>'
+      : '<div class="empty"><b>Nenhum carro ainda</b>Toque em “+ Novo carro” para cadastrar o primeiro.</div>';
+    return;
+  }
+  $('lista').innerHTML = vis.map(c=>{
+    const l = lucro(c), sold = c.venda!=null;
+    return `<article class="car">
+      <div class="head"><h2>${esc(c.modelo)}</h2><div class="plate"><i>ANO</i><b>${esc(c.ano||'—')}</b></div></div>
+      <div class="rows">
+        <div><span>Pagou no leilão</span><b>${fmt2(c.pago||0)}</b></div>
+        ${gastosHtml(c)}
+        <div><span>Vendeu por</span><b>${sold?fmt2(c.venda):'—'}</b></div>
+      </div>
+      <div class="res">
+        <div><small>Lucro</small>${sold?`<span class="big ${l<0?'neg':'pos'}">${fmt2(l)}</span>`:'<span class="wait">Ainda não vendeu</span>'}</div>
+        <span class="pill ${sold?'sold':''}">${sold?'Vendido':'Em estoque'}</span>
+      </div>
+      <div class="acts"><button data-ed="${esc(c.id)}">Editar</button><button class="del" data-del="${esc(c.id)}" aria-label="Apagar ${esc(c.modelo)}">Apagar</button></div>
+    </article>`;
+  }).join('');
+}
+
+function saveLocal(){ try{ localStorage.setItem(LS, JSON.stringify(carros)); }catch(e){} }
+async function put(c){
+  if(local){ const i=carros.findIndex(x=>x.id===c.id); i<0?carros.push(c):carros[i]=c; saveLocal(); render(); return; }
+  await col.doc(c.id).set(c);
+}
+async function remove(id){
+  if(local){ carros = carros.filter(x=>x.id!==id); saveLocal(); render(); return; }
+  await col.doc(id).delete();
+}
+
+function useLocal(msg){
+  if(col) return;
+  local = true;
+  try{ carros = JSON.parse(localStorage.getItem(LS)||'[]'); }catch(e){ carros = []; }
+  $('status').textContent = msg; render();
+}
+
+/* formulário */
+function openForm(c){
+  editId = c ? c.id : null;
+  $('fTit').textContent = c ? 'Editar carro' : 'Novo carro';
+  $('fModelo').value = c?.modelo||''; $('fAno').value = c?.ano||'';
+  $('fPago').value = toInput(c?.pago); $('fVenda').value = toInput(c?.venda);
+  $('gList').innerHTML=''; const its=c?itensDe(c):[]; (its.length?its:[{}]).forEach(i=>gRow(i.d,i.v));
+  $('fErr').textContent = ''; preview();
+  $('ov').classList.add('on'); setTimeout(()=>$('fModelo').focus(),30);
+}
+function closeForm(){ $('ov').classList.remove('on'); }
+function preview(){
+  const p=num($('fPago').value)||0, g=gTotal(), v=num($('fVenda').value); $('gTot').textContent=fmt2(g);
+  const el=$('pVal');
+  if(v==null||isNaN(v)){ $('pLab').textContent='Custo total'; el.className='big'; el.textContent=fmt2(p+g); return; }
+  const l=v-p-g; $('pLab').textContent='Lucro'; el.className='big '+(l<0?'neg':'pos'); el.textContent=fmt2(l);
+}
+['fPago','fVenda'].forEach(id=>$(id).addEventListener('input',preview));
+function gRow(d,v){ const r=document.createElement('div'); r.className='gi'; r.innerHTML='<input class="gdesc" placeholder="Ex.: paralama traseiro direito" aria-label="Descrição do gasto" autocomplete="off"><input class="gval" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor do gasto"><button type="button" class="rm" aria-label="Remover gasto">✕</button>'; r.children[0].value=d||''; r.children[1].value=toInput(v); $('gList').appendChild(r); return r; }
+function lerItens(){ return [...$('gList').children].map(r=>({d:r.children[0].value.trim(), raw:r.children[1].value, v:num(r.children[1].value)})); }
+function gTotal(){ return lerItens().reduce((a,i)=>a+(Number.isFinite(i.v)?i.v:0),0); }
+$('gAdd').onclick=()=>{ gRow().children[0].focus(); };
+$('gList').addEventListener('input',preview);
+$('gList').addEventListener('click',e=>{ const b=e.target.closest('.rm'); if(!b) return; b.parentNode.remove(); if(!$('gList').children.length) gRow(); preview(); });
+$('gList').addEventListener('keydown',e=>{ if(e.key!=='Enter'||e.target.tagName!=='INPUT') return; e.preventDefault(); const r=e.target.closest('.gi'); if(!r) return; if(e.target===r.children[0]) r.children[1].focus(); else if(r===$('gList').lastElementChild && e.target.value.trim()) gRow().children[0].focus(); });
+
+$('form').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const modelo=$('fModelo').value.trim(), ano=$('fAno').value.trim();
+  const pago=num($('fPago').value), venda=num($('fVenda').value);
+  const itens=lerItens().filter(i=>i.d||i.raw.trim());
+  if(!modelo){ $('fErr').textContent='Escreva o modelo do carro.'; return; }
+  if([pago,venda,...itens.map(i=>i.v)].some(n=>Number.isNaN(n))){ $('fErr').textContent='Confira os valores: use só números, como 25.000,00.'; return; }
+  const semValor=itens.find(i=>i.v==null);
+  if(semValor){ $('fErr').textContent='Coloque o valor do gasto “'+semValor.d+'”.'; return; }
+  const lista=itens.map(i=>({d:i.d||'Outro gasto', v:i.v})); const gasto=lista.reduce((a,i)=>a+i.v,0);
+  const old = carros.find(x=>x.id===editId);
+  const c = {id: editId || 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), modelo, ano, pago:pago||0, gasto, itens:lista, venda:venda==null?null:venda, criado: old?.criado || Date.now()};
+  try{ await put(c); closeForm(); }catch(err){ $('fErr').textContent='Não consegui salvar. Tente de novo.'; }
+});
+$('fCancel').onclick = closeForm;
+$('btnAdd').onclick = ()=>openForm(null);
+
+/* lista: editar e apagar */
+$('lista').addEventListener('click', e=>{
+  const ed=e.target.closest('[data-ed]'), del=e.target.closest('[data-del]');
+  if(ed) openForm(carros.find(x=>x.id===ed.dataset.ed));
+  if(del){ delId=del.dataset.del; const c=carros.find(x=>x.id===delId); $('dTxt').textContent=(c?.modelo||'')+(c?.ano?' · '+c.ano:''); $('ovDel').classList.add('on'); $('dYes').focus(); }
+});
+$('dNo').onclick=()=>$('ovDel').classList.remove('on');
+$('dYes').onclick=async()=>{
+  const c=carros.find(x=>x.id===delId); $('ovDel').classList.remove('on'); if(!c) return;
+  undoData={...c};
+  try{ await remove(c.id); }catch(err){ undoData=null; return; }
+  $('tTxt').textContent=c.modelo+' apagado'; $('tUndo').hidden=false; $('toast').classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(()=>$('toast').classList.remove('on'),6000);
+};
+$('tUndo').onclick=async()=>{ if(undoData){ await put(undoData); undoData=null; } $('toast').classList.remove('on'); };
+
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeForm(); $('ovDel').classList.remove('on'); }});
+for(const ov of [$('ov'),$('ovDel')]) ov.addEventListener('click',e=>{ if(e.target===ov) ov.classList.remove('on'); });
+
+/* filtros */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  filtro=t.dataset.f; document.querySelectorAll('.tab').forEach(x=>x.setAttribute('aria-pressed',x===t)); render();
+});
+$('busca').addEventListener('input',e=>{ busca=e.target.value; render(); });
+
+/* relatório em planilha */
+let dl = null;
+function loadXLSX(){
+  return new Promise((ok,fail)=>{
+    if(window.XLSX) return ok(window.XLSX);
+    const s=document.createElement('script');
+    s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    s.onload=()=>ok(window.XLSX); s.onerror=fail; document.head.appendChild(s);
+  });
+}
+function aviso(t){ $('tTxt').textContent=t; $('tUndo').hidden=true; $('toast').classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>{$('toast').classList.remove('on'); $('tUndo').hidden=false;},4000); }
+$('btnXls').onclick = async ()=>{
+  if(!carros.length){ aviso('Cadastre um carro antes de baixar.'); return; }
+  const b=$('btnXls'); b.disabled=true;
+  try{
+    const X = await loadXLSX();
+    const lista=[...carros].sort((a,b)=>(a.criado||0)-(b.criado||0));
+    const head=['Carro','Ano','Pagou no leilão','Gastos depois','Custo total','Vendeu por','Lucro','Situação'];
+    const rows=lista.map(c=>{const g=gastoDe(c), custo=(c.pago||0)+g; return [c.modelo, c.ano||'', c.pago||0, g, custo, c.venda==null?'':c.venda, c.venda==null?'':c.venda-custo, c.venda==null?'Em estoque':'Vendido'];});
+    const n=rows.length;
+    const S=(col,i)=>({t:'n',v:rows.reduce((a,r)=>a+(Number(r[i])||0),0),f:`SUM(${col}2:${col}${n+1})`});
+    const tot=['TOTAL','',S('C',2),S('D',3),S('E',4),S('F',5),S('G',6),''];
+    const ws=X.utils.aoa_to_sheet([head,...rows,tot]);
+    const moeda='"R$" #,##0.00;[Red]-"R$" #,##0.00';
+    for(let r=2;r<=n+2;r++) for(const col of 'CDEFG'){ const cell=ws[col+r]; if(cell && cell.v!=='') cell.z=moeda; }
+    ws['!cols']=[{wch:26},{wch:8},{wch:16},{wch:16},{wch:16},{wch:16},{wch:16},{wch:12}];
+    const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,'Carros');
+    const gr=[]; lista.forEach(c=>itensDe(c).forEach(i=>gr.push([c.modelo,c.ano||'',i.d,i.v])));
+    if(gr.length){ const m=gr.length; const soma=gr.reduce((a,r)=>a+r[3],0); const ws2=X.utils.aoa_to_sheet([['Carro','Ano','Gasto','Valor'],...gr,['TOTAL','','',{t:'n',v:soma,f:`SUM(D2:D${m+1})`}]]); for(let r=2;r<=m+2;r++){ const cell=ws2['D'+r]; if(cell) cell.z=moeda; } ws2['!cols']=[{wch:26},{wch:8},{wch:36},{wch:16}]; X.utils.book_append_sheet(wb,ws2,'Gastos'); }
+    const data=X.write(wb,{type:'array',bookType:'xlsx'});
+    const d=new Date(), p=v=>String(v).padStart(2,'0');
+    await dl.save({filename:`Carros de leilao ${p(d.getDate())}-${p(d.getMonth()+1)}-${d.getFullYear()}.xlsx`, data});
+    aviso('Planilha baixada.');
+  }catch(err){
+    const code=err&&err.code;
+    if(code==='declined') {}
+    else if(code==='host_unavailable') aviso('Este app não baixa arquivos. Abra no navegador ou no computador.');
+    else aviso('Não consegui gerar a planilha. Tente de novo.');
+  }finally{ b.disabled=false; }
+};
+(async()=>{ try{ dl = window.claude && await claude.use('downloads'); }catch(e){} if(dl) $('btnXls').hidden=false; })();
+
+/* dados */
+render();
+const timer = setTimeout(()=>useLocal('Salvando só neste aparelho por enquanto.'),10000);
+(async()=>{
+  let db=null;
+  try{ db = window.claude && await claude.use('db'); }catch(e){}
+  if(!db){ clearTimeout(timer); useLocal('Salvando só neste aparelho (entre na sua conta para guardar na nuvem).'); return; }
+  col = db.collection('carros');
+  col.onSnapshot(snap=>{
+    clearTimeout(timer); local=false;
+    carros = snap.docs.map(d=>({...d.data(), id:d.id}));
+    $('status').textContent = 'Tudo salvo automaticamente.';
+    render();
+  }, ()=>{ clearTimeout(timer); col=null; useLocal('Não consegui acessar a nuvem; salvando só neste aparelho.'); });
+})();
+}
+</script>
+</body>
+</html>
